@@ -1,0 +1,170 @@
+"""Orchestrates document scanning, risk scoring, and persistence."""
+
+from datetime import datetime, timezone
+from pathlib import Path
+
+from sqlalchemy.orm import Session
+
+from app.core.exceptions import NotFoundError
+from app.models.document import Document
+from app.models.finding import Finding
+from app.models.scan import Scan
+from app.services.document_parser import DocumentParser
+from app.services.privacy_detector import PrivacyDetector, mask_sensitive_value
+
+SEVERITY_WEIGHTS = {
+    "critical": 25.0,
+    "high": 15.0,
+    "medium": 7.0,
+    "low": 3.0,
+}
+
+
+def compute_risk_score(findings: list[Finding]) -> tuple[float, str]:
+    """Compute a 0-100 risk score and discrete risk level from scan findings."""
+    if not findings:
+        return 0.0, "low"
+
+    raw_score = sum(SEVERITY_WEIGHTS.get(f.severity, 3.0) for f in findings)
+    score = min(100.0, round(raw_score, 2))
+
+    has_critical = any(f.severity == "critical" for f in findings)
+    if has_critical or score >= 75.0:
+        level = "critical"
+    elif score >= 45.0:
+        level = "high"
+    elif score >= 15.0:
+        level = "medium"
+    else:
+        level = "low"
+    return score, level
+
+
+class ScanService:
+    """Executes privacy & hidden-leakage scans against uploaded documents."""
+
+    def __init__(self, parser: DocumentParser, detector: PrivacyDetector) -> None:
+        self.parser = parser
+        self.detector = detector
+
+    def run_scan(
+        self,
+        db: Session,
+        document_id: str,
+        include_metadata: bool = True,
+        include_hidden_data: bool = True,
+    ) -> Scan:
+        document = db.get(Document, document_id)
+        if document is None:
+            raise NotFoundError("Document", document_id)
+
+        now = datetime.now(timezone.utc)
+        scan = Scan(
+            document_id=document.id,
+            status="processing",
+            started_at=now,
+            summary={},
+        )
+        db.add(scan)
+        db.commit()
+        db.refresh(scan)
+
+        try:
+            parsed = self.parser.parse(Path(document.storage_path), document.file_type)
+            finding_rows: list[Finding] = []
+
+            # 1. Text PII & secrets via Presidio + spaCy
+            for segment in parsed.text_segments:
+                detected = self.detector.analyze_text(segment.text)
+                for entity in detected:
+                    finding_rows.append(
+                        Finding(
+                            scan_id=scan.id,
+                            category=entity.category,
+                            entity_type=entity.entity_type,
+                            severity=entity.severity,
+                            confidence=entity.confidence,
+                            masked_value=entity.masked_value,
+                            location=segment.location,
+                            context_excerpt=entity.context_excerpt,
+                            remediation=entity.remediation,
+                        )
+                    )
+
+            # 2. Metadata leakage checks
+            metadata_keys: list[str] = []
+            if include_metadata:
+                for meta in parsed.metadata_items:
+                    metadata_keys.append(meta.key)
+                    finding_rows.append(
+                        Finding(
+                            scan_id=scan.id,
+                            category="metadata",
+                            entity_type=f"METADATA_{meta.key.upper()}",
+                            severity=meta.severity,
+                            confidence=0.95,
+                            masked_value=mask_sensitive_value(meta.value),
+                            location=meta.location,
+                            context_excerpt=f"{meta.key}: {mask_sensitive_value(meta.value)}",
+                            remediation=meta.remediation,
+                        )
+                    )
+
+            # 3. Hidden data leakage checks
+            hidden_indicators: list[str] = []
+            if include_hidden_data:
+                for hidden in parsed.hidden_items:
+                    hidden_indicators.append(hidden.entity_type)
+                    finding_rows.append(
+                        Finding(
+                            scan_id=scan.id,
+                            category="hidden_data",
+                            entity_type=hidden.entity_type,
+                            severity=hidden.severity,
+                            confidence=0.95,
+                            masked_value=mask_sensitive_value(hidden.value),
+                            location=hidden.location,
+                            context_excerpt=hidden.value[:160],
+                            remediation=hidden.remediation,
+                        )
+                    )
+
+            for row in finding_rows:
+                db.add(row)
+
+            by_severity = {"critical": 0, "high": 0, "medium": 0, "low": 0}
+            by_category = {"pii": 0, "secret": 0, "metadata": 0, "hidden_data": 0}
+            by_entity_type: dict[str, int] = {}
+
+            for row in finding_rows:
+                by_severity[row.severity] = by_severity.get(row.severity, 0) + 1
+                by_category[row.category] = by_category.get(row.category, 0) + 1
+                by_entity_type[row.entity_type] = by_entity_type.get(row.entity_type, 0) + 1
+
+            risk_score, risk_level = compute_risk_score(finding_rows)
+
+            scan.status = "completed"
+            scan.risk_score = risk_score
+            scan.risk_level = risk_level
+            scan.total_findings = len(finding_rows)
+            scan.pii_count = by_category["pii"]
+            scan.secret_count = by_category["secret"]
+            scan.metadata_leak_count = by_category["metadata"]
+            scan.hidden_data_count = by_category["hidden_data"]
+            scan.summary = {
+                "by_severity": by_severity,
+                "by_category": by_category,
+                "by_entity_type": by_entity_type,
+                "hidden_leak_indicators": sorted(set(hidden_indicators)),
+                "metadata_keys_found": sorted(set(metadata_keys)),
+            }
+            scan.completed_at = datetime.now(timezone.utc)
+            db.commit()
+            db.refresh(scan)
+            return scan
+        except Exception as exc:
+            scan.status = "failed"
+            scan.error_message = str(exc)
+            scan.completed_at = datetime.now(timezone.utc)
+            db.commit()
+            raise
