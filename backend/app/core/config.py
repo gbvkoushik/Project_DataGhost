@@ -31,12 +31,16 @@ class Settings(BaseSettings):
         "http://localhost:5173",
         "http://127.0.0.1:5173",
     ]
+    CORS_ORIGIN_REGEX: str | None = None
 
     UPLOAD_DIR: str = "./storage/uploads"
     SANITIZED_DIR: str = "./storage/sanitized"
     MAX_FILE_SIZE_MB: int = 25
 
     SPACY_MODEL: str = "en_core_web_sm"
+
+    GEMINI_API_KEY: str | None = None
+    GEMINI_MODEL: str = "gemini-2.5-flash"
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod

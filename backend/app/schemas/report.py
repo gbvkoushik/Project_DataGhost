@@ -19,6 +19,7 @@ class ReportDocumentInfo(BaseModel):
     sha256_hash: str
     is_sanitized: bool
     sanitized_filename: str | None = None
+    download_url: str | None = None
 
 
 class ScanReportResponse(BaseModel):

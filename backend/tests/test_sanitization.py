@@ -134,3 +134,51 @@ def test_sanitize_missing_document_returns_404(client: TestClient) -> None:
     resp = client.post("/api/v1/documents/00000000-0000-0000-0000-000000000000/sanitize")
     assert resp.status_code == 404
     assert resp.json()["detail"]["error_code"] == "RESOURCE_NOT_FOUND"
+
+
+def test_download_and_delete_document_flow(
+    client: TestClient, test_settings: Settings
+) -> None:
+    upload_resp = client.post(
+        "/api/v1/documents",
+        files={
+            "file": (
+                "cleanup.docx",
+                build_docx_bytes(),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+    )
+    assert upload_resp.status_code == 201
+    doc_id = upload_resp.json()["id"]
+
+    # Download before sanitization returns 404
+    assert client.get(f"/api/v1/documents/{doc_id}/download").status_code == 404
+
+    # Scan & sanitize
+    scan_id = client.post("/api/v1/scans", json={"document_id": doc_id}).json()["id"]
+    san_resp = client.post(f"/api/v1/documents/{doc_id}/sanitize")
+    assert san_resp.status_code == 200
+    download_url = san_resp.json()["download_url"]
+    assert download_url == f"/api/v1/documents/{doc_id}/download"
+
+    # Download sanitized file
+    dl_resp = client.get(download_url)
+    assert dl_resp.status_code == 200
+    assert "cleanup_sanitized.docx" in dl_resp.headers.get("content-disposition", "")
+    assert len(dl_resp.content) > 0
+
+    # Report includes download_url
+    report_resp = client.get(f"/api/v1/reports/{scan_id}")
+    assert report_resp.status_code == 200
+    assert report_resp.json()["document"]["download_url"] == download_url
+
+    # Delete removes files and DB records
+    del_resp = client.delete(f"/api/v1/documents/{doc_id}")
+    assert del_resp.status_code == 200
+    assert del_resp.json()["deleted"] is True
+
+    assert not (Path(test_settings.UPLOAD_DIR) / f"{doc_id}.docx").exists()
+    assert not (Path(test_settings.SANITIZED_DIR) / f"{doc_id}_sanitized.docx").exists()
+    assert client.get(f"/api/v1/scans/{scan_id}").status_code == 404
+    assert client.get(download_url).status_code == 404

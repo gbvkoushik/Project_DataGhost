@@ -1,16 +1,18 @@
 """Scan creation, status, and findings endpoints."""
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Header, Query, status
 from sqlalchemy.orm import Session
 
+from app.core.config import Settings, get_settings
 from app.core.exceptions import NotFoundError
 from app.db.session import get_db
 from app.models.finding import Finding
 from app.models.scan import Scan
 from app.schemas.common import ErrorResponse
 from app.schemas.finding import FindingItem, ScanFindingsResponse
-from app.schemas.scan import ScanCreateRequest, ScanResponse, ScanSummary
+from app.schemas.scan import AiAnalysisSummary, ScanCreateRequest, ScanResponse, ScanSummary
 from app.services.document_parser import DocumentParser
+from app.services.gemini_analyzer import GeminiAnalyzerService
 from app.services.privacy_detector import get_privacy_detector
 from app.services.scan_service import ScanService
 
@@ -19,6 +21,7 @@ router = APIRouter(prefix="/scans", tags=["Scans"])
 
 def _to_scan_response(scan: Scan) -> ScanResponse:
     summary_data = scan.summary or {}
+    ai_data = summary_data.get("ai_analysis") or {"status": "skipped"}
     summary = ScanSummary(
         by_severity=summary_data.get(
             "by_severity", {"critical": 0, "high": 0, "medium": 0, "low": 0}
@@ -29,6 +32,7 @@ def _to_scan_response(scan: Scan) -> ScanResponse:
         by_entity_type=summary_data.get("by_entity_type", {}),
         hidden_leak_indicators=summary_data.get("hidden_leak_indicators", []),
         metadata_keys_found=summary_data.get("metadata_keys_found", []),
+        ai_analysis=AiAnalysisSummary(**ai_data),
     )
     return ScanResponse(
         id=scan.id,
@@ -63,14 +67,25 @@ def _to_scan_response(scan: Scan) -> ScanResponse:
 )
 def create_scan(
     payload: ScanCreateRequest,
+    x_gemini_api_key: str | None = Header(default=None, alias="X-Gemini-Api-Key"),
     db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> ScanResponse:
-    service = ScanService(parser=DocumentParser(), detector=get_privacy_detector())
+    effective_gemini_key = (
+        x_gemini_api_key or payload.gemini_api_key or settings.GEMINI_API_KEY
+    )
+    service = ScanService(
+        parser=DocumentParser(),
+        detector=get_privacy_detector(),
+        gemini_analyzer=GeminiAnalyzerService(model_name=settings.GEMINI_MODEL),
+    )
     scan = service.run_scan(
         db=db,
         document_id=payload.document_id,
         include_metadata=payload.include_metadata,
         include_hidden_data=payload.include_hidden_data,
+        use_gemini=payload.use_gemini,
+        gemini_api_key=effective_gemini_key,
     )
     return _to_scan_response(scan)
 

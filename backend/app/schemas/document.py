@@ -48,5 +48,12 @@ class SanitizeResponse(BaseModel):
     redactions_applied: int
     metadata_fields_removed: int
     hidden_elements_removed: int
+    download_url: str
     sanitized_at: datetime
     message: str = Field(default="Document sanitized successfully.")
+
+
+class DocumentDeleteResponse(BaseModel):
+    document_id: str
+    deleted: bool = True
+    message: str = Field(default="Document and associated scan records deleted successfully.")

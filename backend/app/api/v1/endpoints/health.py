@@ -43,5 +43,7 @@ def health_check(
         environment=settings.ENVIRONMENT,
         database=db_status,
         nlp_engine=detector.nlp_mode,
+        gemini_configured=bool(settings.GEMINI_API_KEY and settings.GEMINI_API_KEY.strip()),
+        ai_byok_supported=True,
         timestamp=datetime.now(timezone.utc),
     )

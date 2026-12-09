@@ -20,6 +20,23 @@ class ScanCreateRequest(BaseModel):
         default=True,
         description="Inspect hidden sheets, comments, speaker notes, and embedded artifacts.",
     )
+    use_gemini: bool = Field(
+        default=True,
+        description="Run contextual Gemini AI analysis when an API key is provided via X-Gemini-Api-Key header, request body, or server config.",
+    )
+    gemini_api_key: str | None = Field(
+        default=None,
+        description="Optional user-supplied Gemini API key (prefer X-Gemini-Api-Key header so keys stay out of JSON bodies).",
+    )
+
+
+class AiAnalysisSummary(BaseModel):
+    status: str = Field(default="skipped", examples=["completed"])
+    model: str | None = Field(default=None, examples=["gemini-2.5-flash"])
+    executive_summary: str | None = None
+    ai_findings_count: int = 0
+    recommendations: list[str] = Field(default_factory=list)
+    error_message: str | None = None
 
 
 class ScanSummary(BaseModel):
@@ -37,6 +54,9 @@ class ScanSummary(BaseModel):
     by_entity_type: dict[str, int] = Field(default_factory=dict)
     hidden_leak_indicators: list[str] = Field(default_factory=list)
     metadata_keys_found: list[str] = Field(default_factory=list)
+    ai_analysis: AiAnalysisSummary = Field(
+        default_factory=lambda: AiAnalysisSummary(status="skipped")
+    )
 
 
 class ScanResponse(BaseModel):

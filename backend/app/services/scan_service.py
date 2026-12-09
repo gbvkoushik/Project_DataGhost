@@ -10,6 +10,7 @@ from app.models.document import Document
 from app.models.finding import Finding
 from app.models.scan import Scan
 from app.services.document_parser import DocumentParser
+from app.services.gemini_analyzer import GeminiAnalysisResult, GeminiAnalyzerService
 from app.services.privacy_detector import PrivacyDetector, mask_sensitive_value
 
 SEVERITY_WEIGHTS = {
@@ -43,9 +44,15 @@ def compute_risk_score(findings: list[Finding]) -> tuple[float, str]:
 class ScanService:
     """Executes privacy & hidden-leakage scans against uploaded documents."""
 
-    def __init__(self, parser: DocumentParser, detector: PrivacyDetector) -> None:
+    def __init__(
+        self,
+        parser: DocumentParser,
+        detector: PrivacyDetector,
+        gemini_analyzer: GeminiAnalyzerService | None = None,
+    ) -> None:
         self.parser = parser
         self.detector = detector
+        self.gemini_analyzer = gemini_analyzer or GeminiAnalyzerService()
 
     def run_scan(
         self,
@@ -53,6 +60,8 @@ class ScanService:
         document_id: str,
         include_metadata: bool = True,
         include_hidden_data: bool = True,
+        use_gemini: bool = True,
+        gemini_api_key: str | None = None,
     ) -> Scan:
         document = db.get(Document, document_id)
         if document is None:
@@ -129,6 +138,33 @@ class ScanService:
                         )
                     )
 
+            # 4. Optional contextual Gemini AI analysis (BYOK or configured key)
+            ai_result = GeminiAnalysisResult(status="skipped")
+            if use_gemini and gemini_api_key and gemini_api_key.strip():
+                ai_result = self.gemini_analyzer.analyze(
+                    api_key=gemini_api_key,
+                    filename=document.filename,
+                    file_type=document.file_type,
+                    text_segments=parsed.text_segments,
+                    metadata_items=parsed.metadata_items if include_metadata else [],
+                    hidden_items=parsed.hidden_items if include_hidden_data else [],
+                    file_path=Path(document.storage_path),
+                )
+                for ai_finding in ai_result.findings:
+                    finding_rows.append(
+                        Finding(
+                            scan_id=scan.id,
+                            category=ai_finding.category,
+                            entity_type=ai_finding.entity_type,
+                            severity=ai_finding.severity,
+                            confidence=ai_finding.confidence,
+                            masked_value=ai_finding.masked_value,
+                            location=ai_finding.location,
+                            context_excerpt=ai_finding.context_excerpt,
+                            remediation=ai_finding.remediation,
+                        )
+                    )
+
             for row in finding_rows:
                 db.add(row)
 
@@ -157,6 +193,14 @@ class ScanService:
                 "by_entity_type": by_entity_type,
                 "hidden_leak_indicators": sorted(set(hidden_indicators)),
                 "metadata_keys_found": sorted(set(metadata_keys)),
+                "ai_analysis": {
+                    "status": ai_result.status,
+                    "model": ai_result.model,
+                    "executive_summary": ai_result.executive_summary,
+                    "ai_findings_count": len(ai_result.findings),
+                    "recommendations": ai_result.recommendations,
+                    "error_message": ai_result.error_message,
+                },
             }
             scan.completed_at = datetime.now(timezone.utc)
             db.commit()

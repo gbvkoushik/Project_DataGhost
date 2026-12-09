@@ -11,6 +11,8 @@ def test_health_endpoint(client: TestClient) -> None:
     assert payload["service"] == "DataGhost API"
     assert payload["database"] == "connected"
     assert payload["nlp_engine"] in {"presidio+spacy", "presidio+spacy_blank"}
+    assert payload["gemini_configured"] is False
+    assert payload["ai_byok_supported"] is True
     assert "timestamp" in payload
 
 

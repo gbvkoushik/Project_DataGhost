@@ -1,9 +1,10 @@
-"""Document upload and sanitization endpoints."""
+"""Document upload, sanitization, download, and deletion endpoints."""
 
 from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Body, Depends, File, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
@@ -11,7 +12,12 @@ from app.core.exceptions import NotFoundError
 from app.db.session import get_db
 from app.models.document import Document
 from app.schemas.common import ErrorResponse
-from app.schemas.document import DocumentUploadResponse, SanitizeRequest, SanitizeResponse
+from app.schemas.document import (
+    DocumentDeleteResponse,
+    DocumentUploadResponse,
+    SanitizeRequest,
+    SanitizeResponse,
+)
 from app.services.privacy_detector import get_privacy_detector
 from app.services.sanitization_service import SanitizationService
 from app.services.storage_service import StorageService
@@ -113,6 +119,67 @@ def sanitize_document(
         redactions_applied=result.redactions_applied,
         metadata_fields_removed=result.metadata_fields_removed,
         hidden_elements_removed=result.hidden_elements_removed,
+        download_url=f"{settings.API_V1_PREFIX}/documents/{document.id}/download",
         sanitized_at=datetime.now(timezone.utc),
         message="Document sanitized successfully.",
+    )
+
+
+@router.get(
+    "/{document_id}/download",
+    summary="Download the sanitized copy of an uploaded document",
+    responses={
+        404: {"model": ErrorResponse, "description": "Document or sanitized file not found"},
+    },
+)
+def download_sanitized_document(
+    document_id: str,
+    db: Session = Depends(get_db),
+) -> FileResponse:
+    document = db.get(Document, document_id)
+    if document is None:
+        raise NotFoundError("Document", document_id)
+
+    if not document.sanitized_path:
+        raise NotFoundError("SanitizedDocument", document_id)
+
+    sanitized_file = Path(document.sanitized_path)
+    if not sanitized_file.exists():
+        raise NotFoundError("SanitizedDocument", document_id)
+
+    return FileResponse(
+        path=sanitized_file,
+        media_type=document.mime_type,
+        filename=document.sanitized_filename or sanitized_file.name,
+    )
+
+
+@router.delete(
+    "/{document_id}",
+    response_model=DocumentDeleteResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Delete an uploaded document, its sanitized artifact, and scan history",
+    responses={
+        404: {"model": ErrorResponse, "description": "Document not found"},
+    },
+)
+def delete_document(
+    document_id: str,
+    db: Session = Depends(get_db),
+) -> DocumentDeleteResponse:
+    document = db.get(Document, document_id)
+    if document is None:
+        raise NotFoundError("Document", document_id)
+
+    for raw_path in (document.storage_path, document.sanitized_path):
+        if raw_path:
+            Path(raw_path).unlink(missing_ok=True)
+
+    db.delete(document)
+    db.commit()
+
+    return DocumentDeleteResponse(
+        document_id=document_id,
+        deleted=True,
+        message="Document and associated scan records deleted successfully.",
     )
