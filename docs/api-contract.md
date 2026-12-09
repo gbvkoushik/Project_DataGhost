@@ -102,8 +102,8 @@ Verify a user-supplied Google Gemini API key before running scans. The key is ne
 ```json
 {
   "valid": true,
-  "model": "gemini-2.5-flash",
-  "message": "Gemini API key is valid for model 'gemini-2.5-flash'."
+  "model": "gemini-3.5-flash-lite",
+  "message": "Gemini API key is valid for model 'gemini-3.5-flash-lite'."
 }
 ```
 
@@ -114,7 +114,7 @@ Verify a user-supplied Google Gemini API key before running scans. The key is ne
     "error_code": "VALIDATION_ERROR",
     "message": "Gemini API key validation failed: ...",
     "details": {
-      "model": "gemini-2.5-flash"
+      "model": "gemini-3.5-flash-lite"
     }
   }
 }

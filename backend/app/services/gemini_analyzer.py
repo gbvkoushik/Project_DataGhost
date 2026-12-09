@@ -48,11 +48,68 @@ def _sanitize_error(exc: Exception, api_key: str) -> str:
     return msg[:240] or "Gemini analysis failed."
 
 
+PREFERRED_FALLBACK_MODELS = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-3-flash",
+    "gemini-2.5-flash-lite",
+)
+
+
+def _is_model_unavailable_error(exc: Exception) -> bool:
+    text = str(exc).lower()
+    return "404" in text or "not_found" in text or "no longer available" in text
+
+
 class GeminiAnalyzerService:
     """Runs semantic privacy and image inspection using a user- or server-provided Gemini API key."""
 
-    def __init__(self, model_name: str = "gemini-2.5-flash") -> None:
+    def __init__(self, model_name: str = "gemini-3.5-flash-lite") -> None:
         self.model_name = model_name
+
+    def _generate_with_fallback(
+        self,
+        client: genai.Client,
+        contents: Any,
+        config: types.GenerateContentConfig,
+    ) -> tuple[Any, str]:
+        try:
+            response = client.models.generate_content(
+                model=self.model_name,
+                contents=contents,
+                config=config,
+            )
+            return response, self.model_name
+        except Exception as primary_exc:
+            if not _is_model_unavailable_error(primary_exc):
+                raise
+
+            candidates: list[str] = []
+            try:
+                for m in client.models.list():
+                    name = (getattr(m, "name", "") or "").removeprefix("models/")
+                    if "gemini" in name and "flash" in name and name != self.model_name:
+                        candidates.append(name)
+            except Exception:
+                pass
+
+            for fallback in PREFERRED_FALLBACK_MODELS:
+                if fallback != self.model_name and fallback not in candidates:
+                    candidates.append(fallback)
+
+            for candidate in candidates[:5]:
+                try:
+                    response = client.models.generate_content(
+                        model=candidate,
+                        contents=contents,
+                        config=config,
+                    )
+                    self.model_name = candidate
+                    return response, candidate
+                except Exception as fallback_exc:
+                    if not _is_model_unavailable_error(fallback_exc):
+                        raise
+            raise primary_exc
 
     def validate_api_key(self, api_key: str) -> tuple[bool, str]:
         cleaned = api_key.strip()
@@ -60,12 +117,12 @@ class GeminiAnalyzerService:
             return False, "Gemini API key cannot be empty."
         try:
             client = genai.Client(api_key=cleaned)
-            client.models.generate_content(
-                model=self.model_name,
+            _, resolved_model = self._generate_with_fallback(
+                client=client,
                 contents="Respond with the word OK.",
                 config=types.GenerateContentConfig(max_output_tokens=5, temperature=0.0),
             )
-            return True, f"Gemini API key is valid for model '{self.model_name}'."
+            return True, f"Gemini API key is valid for model '{resolved_model}'."
         except Exception as exc:
             return False, f"Gemini API key validation failed: {_sanitize_error(exc, cleaned)}"
 
@@ -101,8 +158,8 @@ class GeminiAnalyzerService:
                     types.Part.from_bytes(data=file_path.read_bytes(), mime_type=mime)
                 )
 
-            response = client.models.generate_content(
-                model=self.model_name,
+            response, _ = self._generate_with_fallback(
+                client=client,
                 contents=contents,
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",

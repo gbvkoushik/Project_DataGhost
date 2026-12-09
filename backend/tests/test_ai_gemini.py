@@ -18,7 +18,7 @@ def test_validate_gemini_key_missing_and_valid(client: TestClient, monkeypatch) 
 
     def fake_validate(self, api_key: str) -> tuple[bool, str]:
         if api_key == "AIzaValidTestKey123":
-            return True, "Gemini API key is valid for model 'gemini-2.5-flash'."
+            return True, "Gemini API key is valid for model 'gemini-3.5-flash-lite'."
         return False, "Gemini API key validation failed: API key not valid."
 
     monkeypatch.setattr(GeminiAnalyzerService, "validate_api_key", fake_validate)
@@ -45,7 +45,7 @@ def test_scan_with_byok_gemini_header_enriches_findings_and_report(
         assert api_key == "AIzaUserProvidedKey"
         return GeminiAnalysisResult(
             status="completed",
-            model="gemini-2.5-flash",
+            model="gemini-3.5-flash-lite",
             executive_summary="Document discloses internal project codename and employee compensation.",
             findings=[
                 GeminiContextualFinding(
@@ -109,7 +109,7 @@ def test_scan_gracefully_handles_gemini_error(client: TestClient, monkeypatch) -
     def fake_analyze_error(self, api_key, **kwargs):
         return GeminiAnalysisResult(
             status="error",
-            model="gemini-2.5-flash",
+            model="gemini-3.5-flash-lite",
             error_message="Quota exceeded",
         )
 
@@ -137,3 +137,39 @@ def test_scan_gracefully_handles_gemini_error(client: TestClient, monkeypatch) -
     assert scan_data["pii_count"] >= 1
     assert scan_data["summary"]["ai_analysis"]["status"] == "error"
     assert scan_data["summary"]["ai_analysis"]["error_message"] == "Quota exceeded"
+
+
+def test_gemini_fallback_when_primary_model_returns_404(monkeypatch) -> None:
+    calls: list[str] = []
+
+    class FakeModels:
+        def list(self):
+            class M:
+                def __init__(self, name: str):
+                    self.name = name
+
+            return [M("models/gemini-3.5-flash-lite")]
+
+        def generate_content(self, model: str, contents, config):
+            calls.append(model)
+            if model == "gemini-2.5-flash":
+                raise RuntimeError("404 NOT_FOUND: model no longer available")
+
+            class Resp:
+                text = "OK"
+
+            return Resp()
+
+    class FakeClient:
+        def __init__(self, api_key: str):
+            self.models = FakeModels()
+
+    import app.services.gemini_analyzer as ga
+
+    monkeypatch.setattr(ga.genai, "Client", FakeClient)
+    svc = GeminiAnalyzerService(model_name="gemini-2.5-flash")
+    valid, msg = svc.validate_api_key("AIzaTestFallback")
+    assert valid is True
+    assert svc.model_name == "gemini-3.5-flash-lite"
+    assert "gemini-3.5-flash-lite" in msg
+    assert calls == ["gemini-2.5-flash", "gemini-3.5-flash-lite"]

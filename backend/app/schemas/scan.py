@@ -32,7 +32,7 @@ class ScanCreateRequest(BaseModel):
 
 class AiAnalysisSummary(BaseModel):
     status: str = Field(default="skipped", examples=["completed"])
-    model: str | None = Field(default=None, examples=["gemini-2.5-flash"])
+    model: str | None = Field(default=None, examples=["gemini-3.5-flash-lite"])
     executive_summary: str | None = None
     ai_findings_count: int = 0
     recommendations: list[str] = Field(default_factory=list)

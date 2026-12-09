@@ -34,10 +34,10 @@ def validate_gemini_key(
     analyzer = GeminiAnalyzerService(model_name=settings.GEMINI_MODEL)
     is_valid, message = analyzer.validate_api_key(candidate_key)
     if not is_valid:
-        raise ValidationAppError(message, details={"model": settings.GEMINI_MODEL})
+        raise ValidationAppError(message, details={"model": analyzer.model_name})
 
     return GeminiKeyValidateResponse(
         valid=True,
-        model=settings.GEMINI_MODEL,
+        model=analyzer.model_name,
         message=message,
     )
