@@ -1,5 +1,6 @@
+import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { KeyRound, Menu, RefreshCw, Upload } from "lucide-react";
+import { KeyRound, Menu, Moon, RefreshCw, Sun, Upload } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useDataGhost } from "@/context/DataGhostContext";
@@ -18,6 +19,16 @@ function getRouteTitle(pathname: string): string {
   return routeTitles[pathname] ?? "DataGhost";
 }
 
+function getInitialTheme(): "dark" | "light" {
+  try {
+    const saved = window.localStorage.getItem("dataghost_theme");
+    if (saved === "light" || saved === "dark") return saved;
+  } catch {
+    // Ignore storage access errors
+  }
+  return "dark";
+}
+
 export function Header({ onOpenMenu }: { onOpenMenu: () => void }) {
   const { pathname } = useLocation();
   const {
@@ -28,6 +39,22 @@ export function Header({ onOpenMenu }: { onOpenMenu: () => void }) {
     setAiModalOpen,
   } = useDataGhost();
 
+  const [theme, setTheme] = useState<"dark" | "light">(getInitialTheme);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === "dark") {
+      root.classList.add("dark");
+    } else {
+      root.classList.remove("dark");
+    }
+    try {
+      window.localStorage.setItem("dataghost_theme", theme);
+    } catch {
+      // Ignore storage access errors
+    }
+  }, [theme]);
+
   const aiModeLabel = geminiApiKey
     ? "AI: BYOK Active"
     : healthInfo?.gemini_configured
@@ -35,7 +62,7 @@ export function Header({ onOpenMenu }: { onOpenMenu: () => void }) {
       : "AI: Offline NLP";
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b bg-background/95 px-4 backdrop-blur sm:px-6">
+    <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b bg-background/85 px-4 backdrop-blur-md sm:px-6">
       <div className="flex items-center gap-3">
         <Button
           type="button"
@@ -48,7 +75,7 @@ export function Header({ onOpenMenu }: { onOpenMenu: () => void }) {
           <Menu className="h-5 w-5" />
         </Button>
         <div>
-          <p className="text-sm font-semibold text-foreground sm:text-base">
+          <p className="text-sm font-semibold tracking-tight text-foreground sm:text-base">
             {getRouteTitle(pathname)}
           </p>
         </div>
@@ -63,6 +90,13 @@ export function Header({ onOpenMenu }: { onOpenMenu: () => void }) {
           title="Configure optional Google Gemini BYOK API key"
           className="hidden sm:inline-flex text-xs"
         >
+          <span
+            className={
+              geminiApiKey
+                ? "h-2 w-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.75)]"
+                : "h-2 w-2 rounded-full bg-muted-foreground/40"
+            }
+          />
           <KeyRound className="h-3.5 w-3.5" />
           {aiModeLabel}
         </Button>
@@ -92,7 +126,7 @@ export function Header({ onOpenMenu }: { onOpenMenu: () => void }) {
                   : "Unavailable"}
           </Badge>
           {healthInfo?.nlp_engine ? (
-            <Badge variant="outline" className="hidden xl:inline-flex">
+            <Badge variant="outline" className="hidden xl:inline-flex font-mono text-[11px]">
               {healthInfo.nlp_engine}
             </Badge>
           ) : null}
@@ -112,7 +146,22 @@ export function Header({ onOpenMenu }: { onOpenMenu: () => void }) {
           </Button>
         </div>
 
-        <Button asChild size="sm">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          onClick={() => setTheme((prev) => (prev === "dark" ? "light" : "dark"))}
+          aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          title={theme === "dark" ? "Light mode" : "Dark mode"}
+        >
+          {theme === "dark" ? (
+            <Sun className="h-4 w-4 text-amber-400" />
+          ) : (
+            <Moon className="h-4 w-4" />
+          )}
+        </Button>
+
+        <Button asChild size="sm" className="shadow-sm">
           <Link to="/upload">
             <Upload className="h-4 w-4" />
             <span className="hidden sm:inline">Upload Document</span>

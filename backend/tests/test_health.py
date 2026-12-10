@@ -13,6 +13,7 @@ def test_health_endpoint(client: TestClient) -> None:
     assert payload["nlp_engine"] in {"presidio+spacy", "presidio+spacy_blank"}
     assert payload["gemini_configured"] is False
     assert payload["ai_byok_supported"] is True
+    assert payload["boot_id"]
     assert "timestamp" in payload
 
 

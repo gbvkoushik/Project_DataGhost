@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import {
   CheckCircle2,
   FileSearch,
+  FileText,
   KeyRound,
   Loader2,
   Play,
@@ -25,6 +26,44 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { useDataGhost } from "@/context/DataGhostContext";
 import { ApiClientError } from "@/services/api";
 import type { DocumentResponse, ScanResponse } from "@/types/api";
+
+function buildSamplePrivacyPdfFile(): File {
+  const streamBody = [
+    "BT",
+    "/F1 12 Tf",
+    "72 720 Td (Candidate: Alex Carter | Email: alex.carter@example.com) Tj",
+    "0 -20 Td (Phone: 415-555-0192 | PAN: ABCDE1234F) Tj",
+    "0 -20 Td (AWS Key: AKIAIOSFODNN7EXAMPLE | UPI: alex.carter@oksbi) Tj",
+    "ET",
+  ].join("\n");
+
+  const objects = [
+    "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+    "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+    "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n",
+    `4 0 obj\n<< /Length ${streamBody.length} >>\nstream\n${streamBody}\nendstream\nendobj\n`,
+    "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+    "6 0 obj\n<< /Author (Alex Carter) /Title (Sample Resume With Privacy Risks) /Creator (InternalHRSystem) >>\nendobj\n",
+  ];
+
+  let pdf = "%PDF-1.4\n";
+  const offsets: number[] = [0];
+  for (const obj of objects) {
+    offsets.push(pdf.length);
+    pdf += obj;
+  }
+  const xrefStart = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n`;
+  pdf += "0000000000 65535 f \n";
+  for (let i = 1; i < offsets.length; i++) {
+    pdf += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /Info 6 0 R >>\nstartxref\n${xrefStart}\n%%EOF`;
+
+  return new File([pdf], "sample_resume_privacy_demo.pdf", {
+    type: "application/pdf",
+  });
+}
 
 export function UploadPage() {
   const navigate = useNavigate();
@@ -118,17 +157,33 @@ export function UploadPage() {
     <div className="space-y-6">
       <PageHeader
         title="Upload & Scan Document"
-        description="Upload PDF, DOCX, XLSX, PPTX, JPG, or PNG files via multipart/form-data to detect sensitive data and hidden leaks."
+        description="Upload resumes, contracts, spreadsheets, slide decks, or photos (PDF, DOCX, XLSX, PPTX, JPG, PNG) to catch exposed PII, secrets, metadata, and GPS/location leaks before sharing."
         actions={
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setAiModalOpen(true)}
-          >
-            <KeyRound className="h-4 w-4" />
-            {geminiApiKey ? "Gemini Key Active" : "Set Gemini API Key"}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={isSubmitting}
+              onClick={() => {
+                setValidationError(null);
+                setApiError(null);
+                setSelectedFile(buildSamplePrivacyPdfFile());
+              }}
+            >
+              <FileText className="h-4 w-4" />
+              Try Sample PDF
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setAiModalOpen(true)}
+            >
+              <KeyRound className="h-4 w-4" />
+              {geminiApiKey ? "Gemini Key Active" : "Set Gemini API Key"}
+            </Button>
+          </div>
         }
       />
 
@@ -329,8 +384,8 @@ export function UploadPage() {
               <div>
                 <p className="font-medium">PII & Secret Detection</p>
                 <p className="text-xs text-muted-foreground">
-                  Emails, phone numbers, SSNs, credit cards, API keys, private
-                  keys, and DB URLs via Presidio + spaCy.
+                  Emails, phone numbers, SSNs, PAN/Aadhaar, UPI IDs, credit
+                  cards, passwords, API keys, and DB URLs via Presidio + spaCy.
                 </p>
               </div>
             </div>

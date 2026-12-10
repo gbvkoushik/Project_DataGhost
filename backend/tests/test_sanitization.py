@@ -70,6 +70,7 @@ def test_sanitize_pdf_xlsx_pptx_and_jpg(
     ).json()["id"]
     pdf_san = client.post(f"/api/v1/documents/{pdf_id}/sanitize", json={})
     assert pdf_san.status_code == 200
+    assert pdf_san.json()["redactions_applied"] >= 1
     assert pdf_san.json()["metadata_fields_removed"] >= 1
     assert pdf_san.json()["hidden_elements_removed"] >= 1
     parsed_pdf = DocumentParser().parse(
@@ -77,6 +78,9 @@ def test_sanitize_pdf_xlsx_pptx_and_jpg(
     )
     assert len(parsed_pdf.metadata_items) == 0
     assert len(parsed_pdf.hidden_items) == 0
+    pdf_text = "\n".join(seg.text for seg in parsed_pdf.text_segments)
+    assert "alice.smith@example.com" not in pdf_text
+    assert "[REDACTED]" in pdf_text
 
     # XLSX
     xlsx_id = client.post(

@@ -20,6 +20,8 @@ SECRET_ENTITY_TYPES = {
     "PRIVATE_KEY",
     "JWT_TOKEN",
     "DATABASE_URL",
+    "BEARER_TOKEN",
+    "PASSWORD_EXPOSURE",
 }
 
 PII_ENTITIES = [
@@ -35,6 +37,9 @@ PII_ENTITIES = [
     "US_ITIN",
     "US_DRIVER_LICENSE",
     "CRYPTO",
+    "IN_PAN",
+    "IN_AADHAAR",
+    "UPI_ID",
 ]
 
 ALL_TARGET_ENTITIES = PII_ENTITIES + sorted(SECRET_ENTITY_TYPES)
@@ -44,8 +49,12 @@ ENTITY_SEVERITY: dict[str, str] = {
     "AWS_ACCESS_KEY": "critical",
     "API_KEY": "critical",
     "DATABASE_URL": "critical",
+    "BEARER_TOKEN": "critical",
+    "PASSWORD_EXPOSURE": "critical",
     "US_SSN": "critical",
     "CREDIT_CARD": "critical",
+    "IN_AADHAAR": "critical",
+    "IN_PAN": "high",
     "US_PASSPORT": "high",
     "IBAN_CODE": "high",
     "US_BANK_NUMBER": "high",
@@ -55,6 +64,7 @@ ENTITY_SEVERITY: dict[str, str] = {
     "CRYPTO": "high",
     "EMAIL_ADDRESS": "medium",
     "PHONE_NUMBER": "medium",
+    "UPI_ID": "medium",
     "IP_ADDRESS": "medium",
     "PERSON": "low",
 }
@@ -64,8 +74,13 @@ ENTITY_REMEDIATION: dict[str, str] = {
     "AWS_ACCESS_KEY": "Rotate the AWS access key in IAM and scrub credentials from the document.",
     "API_KEY": "Revoke the exposed API key/token and replace it with a redacted placeholder.",
     "DATABASE_URL": "Rotate database credentials and remove connection strings from shared files.",
+    "BEARER_TOKEN": "Revoke the exposed Bearer authorization token and redact it before sharing.",
+    "PASSWORD_EXPOSURE": "Change the exposed password immediately and remove credentials from the document.",
     "JWT_TOKEN": "Invalidate the exposed JWT/session token and redact it before sharing.",
     "US_SSN": "Redact the Social Security Number and restrict access to the original document.",
+    "IN_AADHAAR": "Mask the Aadhaar number (retain only last 4 digits if required) before sharing.",
+    "IN_PAN": "Redact the PAN card number before publishing or forwarding this document.",
+    "UPI_ID": "Mask personal UPI handles if financial privacy is required.",
     "CREDIT_CARD": "Mask or remove payment card numbers to maintain PCI-DSS compliance.",
     "EMAIL_ADDRESS": "Mask or anonymize personal email addresses before external sharing.",
     "PHONE_NUMBER": "Redact personal phone numbers prior to distribution.",
@@ -140,10 +155,67 @@ def _register_custom_recognizers(analyzer: AnalyzerEngine) -> None:
                     score=0.95,
                 ),
                 Pattern(
+                    name="google_gemini_api_key",
+                    regex=r"\bAIza[0-9A-Za-z\-_]{31,45}\b",
+                    score=0.95,
+                ),
+                Pattern(
                     name="generic_api_key_assignment",
                     regex=r"(?i)\b(?:api[_-]?key|secret[_-]?key|access[_-]?token)\s*[:=]\s*['\"]?[A-Za-z0-9_\-]{12,}['\"]?",
                     score=0.85,
                 ),
+            ],
+        ),
+        PatternRecognizer(
+            supported_entity="BEARER_TOKEN",
+            patterns=[
+                Pattern(
+                    name="http_bearer_token",
+                    regex=r"(?i)\bBearer\s+[A-Za-z0-9._\-]{20,}\b",
+                    score=0.9,
+                )
+            ],
+        ),
+        PatternRecognizer(
+            supported_entity="PASSWORD_EXPOSURE",
+            patterns=[
+                Pattern(
+                    name="hardcoded_password_assignment",
+                    regex=r"(?i)\b(?:password|passwd|pwd|db_password|secret_token)\s*[:=]\s*['\"]?[^\s'\"]{6,}['\"]?",
+                    score=0.85,
+                )
+            ],
+        ),
+        PatternRecognizer(
+            supported_entity="IN_PAN",
+            context=["pan", "permanent account", "income tax", "tax"],
+            patterns=[
+                Pattern(
+                    name="indian_pan_number",
+                    regex=r"\b[A-Z]{5}[0-9]{4}[A-Z]\b",
+                    score=0.75,
+                )
+            ],
+        ),
+        PatternRecognizer(
+            supported_entity="IN_AADHAAR",
+            context=["aadhaar", "aadhar", "uidai", "uid"],
+            patterns=[
+                Pattern(
+                    name="indian_aadhaar_spaced",
+                    regex=r"\b[2-9][0-9]{3}[\s-][0-9]{4}[\s-][0-9]{4}\b",
+                    score=0.7,
+                )
+            ],
+        ),
+        PatternRecognizer(
+            supported_entity="UPI_ID",
+            patterns=[
+                Pattern(
+                    name="indian_upi_handle",
+                    regex=r"\b[A-Za-z0-9._-]{2,}@(?:okaxis|okicici|okhdfcbank|oksbi|ybl|ibl|axl|paytm|upi|apl|sbi|icici|hdfcbank|kotak)\b",
+                    score=0.85,
+                )
             ],
         ),
         PatternRecognizer(

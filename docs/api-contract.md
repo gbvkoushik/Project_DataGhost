@@ -63,6 +63,7 @@ Check backend service availability, database connectivity, NLP engine status, an
   "nlp_engine": "presidio+spacy",
   "gemini_configured": false,
   "ai_byok_supported": true,
+  "boot_id": "a4d9c0f2-7c8b-4e19-9a3f-1234567890ab",
   "timestamp": "2026-12-08T14:45:00.123456Z"
 }
 ```
@@ -79,6 +80,7 @@ Returned when the database connection check fails:
   "nlp_engine": "presidio+spacy",
   "gemini_configured": false,
   "ai_byok_supported": true,
+  "boot_id": "a4d9c0f2-7c8b-4e19-9a3f-1234567890ab",
   "timestamp": "2026-12-08T14:45:00.123456Z"
 }
 ```

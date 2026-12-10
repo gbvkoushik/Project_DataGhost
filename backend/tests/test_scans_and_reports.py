@@ -118,3 +118,72 @@ def test_not_found_errors(client: TestClient) -> None:
     assert client.get(f"/api/v1/scans/{missing_id}").status_code == 404
     assert client.get(f"/api/v1/scans/{missing_id}/findings").status_code == 404
     assert client.get(f"/api/v1/reports/{missing_id}").status_code == 404
+
+
+def test_real_world_global_pii_and_secrets_detection(client: TestClient) -> None:
+    content = build_docx_bytes(
+        paragraphs=[
+            "Applicant PAN: ABCDE1234F and Aadhaar: 2345 6789 0123.",
+            "Reimbursement handle: rahul.verma@oksbi",
+            "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9_longtoken123",
+            "db_password=SuperSecretPass99!",
+            "Backup key: AIzaSyDummyTestKey12345678901234567890123",
+        ]
+    )
+    doc_id = _upload(
+        client,
+        "global_resume.docx",
+        content,
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    )
+    scan_resp = client.post("/api/v1/scans", json={"document_id": doc_id})
+    assert scan_resp.status_code == 201
+    scan_id = scan_resp.json()["id"]
+
+    findings = client.get(f"/api/v1/scans/{scan_id}/findings").json()["findings"]
+    entity_types = {f["entity_type"] for f in findings}
+    assert "IN_PAN" in entity_types
+    assert "IN_AADHAAR" in entity_types
+    assert "UPI_ID" in entity_types
+    assert "BEARER_TOKEN" in entity_types
+    assert "PASSWORD_EXPOSURE" in entity_types
+    assert "API_KEY" in entity_types
+
+
+def test_risk_score_scales_differently_across_exposure_levels(client: TestClient) -> None:
+    # 1. Clean document (no metadata, no PII) -> score 0
+    clean_id = _upload(
+        client,
+        "clean.docx",
+        build_docx_bytes(paragraphs=["Quarterly meeting agenda approved."], author=""),
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    )
+    clean_scan = client.post("/api/v1/scans", json={"document_id": clean_id}).json()
+    assert clean_scan["risk_score"] < 15.0
+    assert clean_scan["risk_level"] == "low"
+
+    # 2. Many repeated low/medium PII entries should NOT saturate at 100
+    many_names_id = _upload(
+        client,
+        "directory.docx",
+        build_docx_bytes(
+            paragraphs=[f"Contact person_{i}@example.com for team {i}." for i in range(15)],
+            author="HR Coordinator",
+        ),
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    )
+    dir_scan = client.post("/api/v1/scans", json={"document_id": many_names_id}).json()
+    assert 15.0 <= dir_scan["risk_score"] < 60.0
+    assert dir_scan["risk_level"] in {"medium", "high"}
+
+    # 3. Critical secrets score higher than directory without secrets
+    critical_id = _upload(
+        client,
+        "secrets.docx",
+        build_docx_bytes(),
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    )
+    crit_scan = client.post("/api/v1/scans", json={"document_id": critical_id}).json()
+    assert crit_scan["risk_score"] > dir_scan["risk_score"]
+    assert crit_scan["risk_score"] < 100.0
+    assert crit_scan["risk_level"] == "critical"

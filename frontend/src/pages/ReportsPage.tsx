@@ -309,7 +309,8 @@ export function ReportsPage() {
                         variant={
                           aiAnalysis.status === "completed"
                             ? "success"
-                            : aiAnalysis.status === "failed"
+                            : aiAnalysis.status === "error" ||
+                                aiAnalysis.status === "failed"
                               ? "danger"
                               : "secondary"
                         }

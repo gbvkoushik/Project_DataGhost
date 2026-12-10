@@ -20,4 +20,8 @@ class HealthResponse(BaseModel):
         default=True,
         description="Whether callers can supply their own key via X-Gemini-Api-Key header.",
     )
+    boot_id: str = Field(
+        default="",
+        description="Unique identifier generated per backend server start.",
+    )
     timestamp: datetime

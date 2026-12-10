@@ -1,6 +1,7 @@
 """FastAPI application entry point for DataGhost."""
 
 from contextlib import asynccontextmanager
+import time
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,11 +13,22 @@ from app.db.session import engine
 import app.models  # noqa: F401 - ensure all ORM models are registered
 
 
+def _cleanup_expired_files(directory, retention_hours: int) -> None:
+    if retention_hours <= 0 or not directory.exists():
+        return
+    cutoff = time.time() - (retention_hours * 3600)
+    for item in directory.iterdir():
+        if item.is_file() and item.stat().st_mtime < cutoff:
+            item.unlink(missing_ok=True)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     settings = get_settings()
     settings.upload_path.mkdir(parents=True, exist_ok=True)
     settings.sanitized_path.mkdir(parents=True, exist_ok=True)
+    _cleanup_expired_files(settings.upload_path, settings.FILE_RETENTION_HOURS)
+    _cleanup_expired_files(settings.sanitized_path, settings.FILE_RETENTION_HOURS)
     Base.metadata.create_all(bind=engine)
     yield
 

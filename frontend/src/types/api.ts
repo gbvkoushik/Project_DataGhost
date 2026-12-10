@@ -27,6 +27,7 @@ export interface HealthResponse {
   nlp_engine: string;
   gemini_configured: boolean;
   ai_byok_supported: boolean;
+  boot_id?: string;
   timestamp: string;
 }
 
@@ -70,7 +71,7 @@ export interface CategoryCounts {
 }
 
 export interface AiAnalysisSummary {
-  status: "completed" | "skipped" | "failed" | string;
+  status: "completed" | "skipped" | "error" | "failed" | string;
   model: string | null;
   executive_summary: string | null;
   ai_findings_count: number;

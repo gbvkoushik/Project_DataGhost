@@ -3,6 +3,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from "react";
 import {
@@ -55,6 +56,12 @@ interface DataGhostContextValue {
   saveAndValidateGeminiKey: (key: string) => Promise<ValidateGeminiKeyResponse>;
   clearGeminiKey: () => void;
 
+  startupNoticeOpen: boolean;
+  closeStartupNotice: () => void;
+  issueModalOpen: boolean;
+  openIssueModal: () => void;
+  closeIssueModal: () => void;
+
   documents: DocumentResponse[];
   scans: ScanResponse[];
   findingsByScan: Record<string, FindingItem[]>;
@@ -97,6 +104,41 @@ const DataGhostContext = createContext<DataGhostContextValue | undefined>(
   undefined
 );
 
+const SEEN_ISSUE_BOOT_ID_KEY = "dataghost_seen_issue_boot_id";
+
+function getSeenIssueBootId(): string | null {
+  try {
+    return window.localStorage.getItem(SEEN_ISSUE_BOOT_ID_KEY);
+  } catch {
+    try {
+      return window.sessionStorage.getItem(SEEN_ISSUE_BOOT_ID_KEY);
+    } catch {
+      return null;
+    }
+  }
+}
+
+function setSeenIssueBootId(bootId: string): void {
+  try {
+    window.localStorage.setItem(SEEN_ISSUE_BOOT_ID_KEY, bootId);
+  } catch {
+    try {
+      window.sessionStorage.setItem(SEEN_ISSUE_BOOT_ID_KEY, bootId);
+    } catch {
+      // Ignore storage errors in restricted environments
+    }
+  }
+}
+
+function shouldPromptGeminiModal(info: HealthResponse): boolean {
+  return (
+    info.ai_byok_supported &&
+    !info.gemini_configured &&
+    !getStoredGeminiKey() &&
+    !hasDismissedGeminiPrompt()
+  );
+}
+
 export function DataGhostProvider({ children }: { children: React.ReactNode }) {
   const [healthStatus, setHealthStatus] = useState<HealthState>("checking");
   const [healthInfo, setHealthInfo] = useState<HealthResponse | null>(null);
@@ -107,6 +149,11 @@ export function DataGhostProvider({ children }: { children: React.ReactNode }) {
   );
   const [geminiKeyModel, setGeminiKeyModel] = useState<string | null>(null);
   const [aiModalOpen, setAiModalOpen] = useState<boolean>(false);
+
+  const [startupNoticeOpen, setStartupNoticeOpen] = useState<boolean>(false);
+  const [issueModalOpen, setIssueModalOpen] = useState<boolean>(false);
+  const issueModalOpenRef = useRef<boolean>(false);
+  const geminiDelayTimerRef = useRef<number | null>(null);
 
   const [documents, setDocuments] = useState<DocumentResponse[]>([]);
   const [scans, setScans] = useState<ScanResponse[]>([]);
@@ -120,6 +167,14 @@ export function DataGhostProvider({ children }: { children: React.ReactNode }) {
     Record<string, ScanReportResponse>
   >({});
 
+  useEffect(() => {
+    return () => {
+      if (geminiDelayTimerRef.current !== null) {
+        window.clearTimeout(geminiDelayTimerRef.current);
+      }
+    };
+  }, []);
+
   const refreshHealth = useCallback(async () => {
     setHealthStatus("checking");
     setHealthError(null);
@@ -128,12 +183,10 @@ export function DataGhostProvider({ children }: { children: React.ReactNode }) {
       setHealthInfo(result);
       setHealthStatus(result.status === "ok" ? "online" : "degraded");
 
-      if (
-        result.ai_byok_supported &&
-        !result.gemini_configured &&
-        !getStoredGeminiKey() &&
-        !hasDismissedGeminiPrompt()
-      ) {
+      if (result.boot_id && getSeenIssueBootId() !== result.boot_id) {
+        setSeenIssueBootId(result.boot_id);
+        setStartupNoticeOpen(true);
+      } else if (shouldPromptGeminiModal(result)) {
         setAiModalOpen(true);
       }
     } catch (err) {
@@ -150,6 +203,45 @@ export function DataGhostProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     void refreshHealth();
   }, [refreshHealth]);
+
+  const scheduleGeminiModalIfNeeded = useCallback(
+    (info: HealthResponse | null) => {
+      if (!info || !shouldPromptGeminiModal(info)) return;
+      if (geminiDelayTimerRef.current !== null) {
+        window.clearTimeout(geminiDelayTimerRef.current);
+      }
+      geminiDelayTimerRef.current = window.setTimeout(() => {
+        geminiDelayTimerRef.current = null;
+        if (
+          !issueModalOpenRef.current &&
+          !getStoredGeminiKey() &&
+          !hasDismissedGeminiPrompt()
+        ) {
+          setAiModalOpen(true);
+        }
+      }, 5000);
+    },
+    []
+  );
+
+  const closeStartupNotice = useCallback(() => {
+    setStartupNoticeOpen(false);
+    scheduleGeminiModalIfNeeded(healthInfo);
+  }, [healthInfo, scheduleGeminiModalIfNeeded]);
+
+  const openIssueModal = useCallback(() => {
+    issueModalOpenRef.current = true;
+    setIssueModalOpen(true);
+  }, []);
+
+  const closeIssueModal = useCallback(() => {
+    issueModalOpenRef.current = false;
+    setIssueModalOpen(false);
+    if (geminiDelayTimerRef.current === null && healthInfo) {
+      // Only ensure Gemini prompt opens if startup notice had triggered the flow earlier
+      return;
+    }
+  }, [healthInfo]);
 
   const dismissAiModal = useCallback(() => {
     setDismissedGeminiPrompt(true);
@@ -321,6 +413,11 @@ export function DataGhostProvider({ children }: { children: React.ReactNode }) {
         dismissAiModal,
         saveAndValidateGeminiKey,
         clearGeminiKey,
+        startupNoticeOpen,
+        closeStartupNotice,
+        issueModalOpen,
+        openIssueModal,
+        closeIssueModal,
         documents,
         scans,
         findingsByScan,

@@ -1,6 +1,7 @@
 """Health check endpoint."""
 
 from datetime import datetime, timezone
+import uuid
 
 from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy import text
@@ -12,6 +13,7 @@ from app.schemas.health import HealthResponse
 from app.services.privacy_detector import get_privacy_detector
 
 router = APIRouter(tags=["Health"])
+SERVER_BOOT_ID = str(uuid.uuid4())
 
 
 @router.get(
@@ -45,5 +47,6 @@ def health_check(
         nlp_engine=detector.nlp_mode,
         gemini_configured=bool(settings.GEMINI_API_KEY and settings.GEMINI_API_KEY.strip()),
         ai_byok_supported=True,
+        boot_id=SERVER_BOOT_ID,
         timestamp=datetime.now(timezone.utc),
     )

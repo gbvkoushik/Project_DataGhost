@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     UPLOAD_DIR: str = "./storage/uploads"
     SANITIZED_DIR: str = "./storage/sanitized"
     MAX_FILE_SIZE_MB: int = 25
+    FILE_RETENTION_HOURS: int = 24
 
     SPACY_MODEL: str = "en_core_web_sm"
 

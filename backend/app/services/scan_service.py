@@ -1,6 +1,7 @@
 """Orchestrates document scanning, risk scoring, and persistence."""
 
 from datetime import datetime, timezone
+import math
 from pathlib import Path
 
 from sqlalchemy.orm import Session
@@ -13,24 +14,41 @@ from app.services.document_parser import DocumentParser
 from app.services.gemini_analyzer import GeminiAnalysisResult, GeminiAnalyzerService
 from app.services.privacy_detector import PrivacyDetector, mask_sensitive_value
 
-SEVERITY_WEIGHTS = {
-    "critical": 25.0,
-    "high": 15.0,
-    "medium": 7.0,
-    "low": 3.0,
+# Diminishing-returns ceiling and curve steepness per severity tier
+SEVERITY_CURVES: dict[str, tuple[float, float]] = {
+    "critical": (65.0, 0.85),
+    "high": (30.0, 0.50),
+    "medium": (22.0, 0.35),
+    "low": (12.0, 0.22),
 }
 
 
 def compute_risk_score(findings: list[Finding]) -> tuple[float, str]:
-    """Compute a 0-100 risk score and discrete risk level from scan findings."""
+    """Compute a calibrated 0-100 risk score and discrete risk level from scan findings."""
     if not findings:
         return 0.0, "low"
 
-    raw_score = sum(SEVERITY_WEIGHTS.get(f.severity, 3.0) for f in findings)
-    score = min(100.0, round(raw_score, 2))
+    counts = {"critical": 0, "high": 0, "medium": 0, "low": 0}
+    categories: set[str] = set()
+    for finding in findings:
+        sev = finding.severity if finding.severity in counts else "low"
+        counts[sev] += 1
+        if finding.category:
+            categories.add(finding.category)
 
-    has_critical = any(f.severity == "critical" for f in findings)
-    if has_critical or score >= 75.0:
+    raw_score = 0.0
+    for sev, count in counts.items():
+        if count > 0:
+            cap, rate = SEVERITY_CURVES[sev]
+            raw_score += cap * (1.0 - math.exp(-rate * count))
+
+    # Multi-vector bonus when leaks span multiple categories (pii, secret, metadata, hidden_data)
+    if len(categories) > 1:
+        raw_score += (len(categories) - 1) * 4.0
+
+    score = min(100.0, round(raw_score, 1))
+
+    if counts["critical"] > 0 or score >= 75.0:
         level = "critical"
     elif score >= 45.0:
         level = "high"

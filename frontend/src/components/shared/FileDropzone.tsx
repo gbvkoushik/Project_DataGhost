@@ -72,10 +72,10 @@ export function FileDropzone({
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={cn(
-          "relative flex flex-col items-center justify-center rounded-xl border-2 border-dashed p-8 text-center transition-colors",
+          "relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-8 text-center transition-all",
           isDragging
-            ? "border-primary bg-primary/5"
-            : "border-muted-foreground/25 hover:border-primary/50 hover:bg-muted/30",
+            ? "border-primary bg-primary/10 ring-4 ring-primary/15"
+            : "border-muted-foreground/25 bg-muted/15 hover:border-primary/60 hover:bg-muted/35",
           isUploading && "pointer-events-none opacity-75"
         )}
       >
@@ -94,16 +94,27 @@ export function FileDropzone({
           }}
         />
 
-        <div className="mb-3 rounded-full bg-primary/10 p-3.5 text-primary">
+        <div className="mb-3 rounded-2xl bg-gradient-to-br from-primary/20 to-cyan-500/15 p-4 text-primary ring-1 ring-primary/25">
           <UploadCloud className="h-7 w-7" />
         </div>
-        <h3 className="text-base font-semibold">
+        <h3 className="text-base font-semibold tracking-tight">
           Drop your document here, or browse
         </h3>
         <p className="mt-1 max-w-md text-sm text-muted-foreground">
-          Supports PDF, DOCX, XLSX, PPTX, JPG, and PNG up to 25 MB. Multipart
-          upload inspects visible text, secrets, metadata, and hidden layers.
+          Inspects visible text, credentials, document properties, EXIF GPS tags,
+          and hidden layers up to 25 MB.
         </p>
+
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
+          {["PDF", "DOCX", "XLSX", "PPTX", "JPG", "PNG"].map((fmt) => (
+            <span
+              key={fmt}
+              className="rounded-md border bg-background/80 px-2 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground"
+            >
+              {fmt}
+            </span>
+          ))}
+        </div>
 
         <Button
           type="button"

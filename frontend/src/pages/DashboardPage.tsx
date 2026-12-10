@@ -4,8 +4,11 @@ import {
   ArrowRight,
   FileBarChart2,
   FileSearch,
+  KeyRound,
+  Lock,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Upload,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -33,7 +36,8 @@ import { ScanStatusBadge } from "@/components/shared/StatusBadges";
 import { useDataGhost } from "@/context/DataGhostContext";
 
 export function DashboardPage() {
-  const { scans, documents, sanitizedByDoc } = useDataGhost();
+  const { scans, documents, sanitizedByDoc, geminiApiKey, setAiModalOpen } =
+    useDataGhost();
 
   const totalScans = scans.length;
   const totalFindings = scans.reduce((acc, s) => acc + s.total_findings, 0);
@@ -49,14 +53,91 @@ export function DashboardPage() {
         title="Privacy Intelligence Overview"
         description="Monitor multi-format document scans, hidden metadata exposure, and leakage prevention."
         actions={
-          <Button asChild>
-            <Link to="/upload">
-              <Upload className="h-4 w-4" />
-              Scan New Document
-            </Link>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setAiModalOpen(true)}
+            >
+              <KeyRound className="h-4 w-4" />
+              {geminiApiKey ? "Gemini AI Active" : "Configure Gemini AI"}
+            </Button>
+            <Button asChild>
+              <Link to="/upload">
+                <Upload className="h-4 w-4" />
+                Scan New Document
+              </Link>
+            </Button>
+          </div>
         }
       />
+
+      {scans.length === 0 ? (
+        <Card className="overflow-hidden border-primary/25 bg-gradient-to-br from-card via-card to-primary/10">
+          <CardContent className="grid gap-6 p-6 lg:grid-cols-12 lg:items-center">
+            <div className="space-y-3 lg:col-span-5">
+              <div className="inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+                <Lock className="h-3.5 w-3.5" />
+                Zero-Leakage Document Sanitizer
+              </div>
+              <h2 className="text-xl font-bold tracking-tight sm:text-2xl">
+                Check files for hidden PII, secrets, and EXIF GPS before sharing
+              </h2>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                Upload resumes, contracts, spreadsheets, slide decks, or photos.
+                DataGhost inspects visible text, document properties, speaker
+                notes, and hidden worksheets—then generates a clean sanitized copy.
+              </p>
+              <div className="flex flex-wrap gap-2.5 pt-1">
+                <Button asChild>
+                  <Link to="/upload">
+                    <Upload className="h-4 w-4" />
+                    Start First Scan
+                  </Link>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setAiModalOpen(true)}
+                >
+                  <Sparkles className="h-4 w-4" />
+                  {geminiApiKey ? "Gemini Key Ready" : "Enable Gemini AI (BYOK)"}
+                </Button>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-3 lg:col-span-7">
+              <div className="rounded-xl border bg-background/70 p-4 space-y-1.5">
+                <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-primary/15 font-mono text-xs font-bold text-primary">
+                  01
+                </span>
+                <p className="text-sm font-semibold">Upload Any Format</p>
+                <p className="text-xs text-muted-foreground">
+                  PDF, DOCX, XLSX, PPTX, JPG, or PNG — or try our 1-click sample resume PDF.
+                </p>
+              </div>
+              <div className="rounded-xl border bg-background/70 p-4 space-y-1.5">
+                <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/15 font-mono text-xs font-bold text-amber-500">
+                  02
+                </span>
+                <p className="text-sm font-semibold">Uncover Hidden Leaks</p>
+                <p className="text-xs text-muted-foreground">
+                  Presidio + spaCy + optional Gemini AI inspect text, EXIF GPS, and hidden tabs.
+                </p>
+              </div>
+              <div className="rounded-xl border bg-background/70 p-4 space-y-1.5">
+                <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/15 font-mono text-xs font-bold text-emerald-500">
+                  03
+                </span>
+                <p className="text-sm font-semibold">Sanitize & Download</p>
+                <p className="text-xs text-muted-foreground">
+                  Redact sensitive values, strip metadata, download clean files, and purge session data.
+                </p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard

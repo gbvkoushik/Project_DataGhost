@@ -27,10 +27,19 @@ export function RiskScoreMeter({
             ? "bg-sky-500"
             : "bg-emerald-500";
 
+  const riskGuidance =
+    level === "critical"
+      ? "Critical exposure detected — do not share this file without sanitizing."
+      : level === "high"
+        ? "High leakage exposure — redact sensitive entries and metadata before sharing."
+        : level === "medium"
+          ? "Moderate exposure — review detected entities and hidden properties."
+          : "Minimal leakage risk detected across scanned layers.";
+
   if (compact) {
     return (
       <div className="flex items-center gap-2.5">
-        <span className="w-10 text-sm font-semibold tabular-nums">
+        <span className="w-11 text-sm font-semibold tabular-nums">
           {clamped}/100
         </span>
         <Progress
@@ -46,8 +55,10 @@ export function RiskScoreMeter({
     <div className="space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-baseline gap-1.5">
-          <span className="text-3xl font-bold tabular-nums">{clamped}</span>
-          <span className="text-sm text-muted-foreground">/ 100</span>
+          <span className="text-3xl font-extrabold tracking-tight tabular-nums">
+            {clamped}
+          </span>
+          <span className="text-sm font-medium text-muted-foreground">/ 100</span>
         </div>
         <RiskLevelBadge level={level} />
       </div>
@@ -56,9 +67,8 @@ export function RiskScoreMeter({
         className={cn("h-3")}
         indicatorClassName={barColor}
       />
-      <p className="text-xs text-muted-foreground">
-        Composite privacy leakage risk calculated across detected PII,
-        credentials, and hidden metadata.
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        {riskGuidance}
       </p>
     </div>
   );

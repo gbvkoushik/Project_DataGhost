@@ -11,6 +11,7 @@ import openpyxl
 from PIL import Image
 from pptx import Presentation
 from pypdf import PdfReader, PdfWriter
+from pypdf.generic import ArrayObject, ContentStream, TextStringObject
 
 from app.core.config import Settings
 from app.core.exceptions import ProcessingError
@@ -56,7 +57,12 @@ class SanitizationService:
         try:
             if file_type == "pdf":
                 redactions, meta_removed, hidden_removed = self._sanitize_pdf(
-                    source_path, target_path, strip_metadata, remove_hidden_data
+                    source_path,
+                    target_path,
+                    redact_pii,
+                    strip_metadata,
+                    remove_hidden_data,
+                    replacement_token,
                 )
             elif file_type == "docx":
                 redactions, meta_removed, hidden_removed = self._sanitize_docx(
@@ -112,12 +118,15 @@ class SanitizationService:
         self,
         source_path: Path,
         target_path: Path,
+        redact_pii: bool,
         strip_metadata: bool,
         remove_hidden_data: bool,
+        replacement_token: str,
     ) -> tuple[int, int, int]:
         reader = PdfReader(str(source_path))
         writer = PdfWriter()
 
+        redactions = 0
         meta_removed = 0
         hidden_removed = 0
 
@@ -131,7 +140,11 @@ class SanitizationService:
                 if isinstance(annot_list, list):
                     hidden_removed += len(annot_list)
                 del page["/Annots"]
-            writer.add_page(page)
+            writer_page = writer.add_page(page)
+            if redact_pii:
+                redactions += self._redact_pdf_page_contents(
+                    writer_page, writer, replacement_token
+                )
 
         if remove_hidden_data:
             for attr in ("/OpenAction", "/AA"):
@@ -157,7 +170,55 @@ class SanitizationService:
         with open(target_path, "wb") as out_f:
             writer.write(out_f)
 
-        return 0, meta_removed, hidden_removed
+        return redactions, meta_removed, hidden_removed
+
+    def _redact_pdf_page_contents(
+        self,
+        page,
+        writer: PdfWriter,
+        replacement_token: str,
+    ) -> int:
+        contents = page.get_contents()
+        if contents is None:
+            return 0
+
+        redactions = 0
+        try:
+            stream = ContentStream(contents, writer)
+            new_ops = []
+            changed = False
+
+            for operands, operator in stream.operations:
+                if operator in (b"Tj", b"'", b'"') and operands:
+                    first = operands[0]
+                    if isinstance(first, str):
+                        new_text, count = self.detector.anonymize_text(
+                            str(first), replacement_token
+                        )
+                        if count > 0:
+                            operands = [TextStringObject(new_text), *operands[1:]]
+                            redactions += count
+                            changed = True
+                elif operator == b"TJ" and operands and isinstance(operands[0], list):
+                    text_parts = [str(item) for item in operands[0] if isinstance(item, str)]
+                    joined = "".join(text_parts)
+                    if joined.strip():
+                        new_text, count = self.detector.anonymize_text(
+                            joined, replacement_token
+                        )
+                        if count > 0:
+                            operands = [ArrayObject([TextStringObject(new_text)])]
+                            redactions += count
+                            changed = True
+                new_ops.append((operands, operator))
+
+            if changed:
+                stream.operations = new_ops
+                page.replace_contents(stream)
+        except Exception:
+            return 0
+
+        return redactions
 
     def _sanitize_docx(
         self,
